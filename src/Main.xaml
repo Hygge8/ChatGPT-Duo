@@ -1,0 +1,94 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="双窗 · 账号助手" Width="820" Height="558" MinWidth="754" MinHeight="540"
+        WindowStartupLocation="CenterScreen" Background="#F2F5F9" FontFamily="Microsoft YaHei UI"
+        FontSize="14" Foreground="#15273B" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#EAF0F6"/>
+      <Setter Property="Foreground" Value="#334A63"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="13,8"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bg" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="bg" Property="Opacity" Value=".78"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="bg" Property="Opacity" Value=".60"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="bg" Property="Opacity" Value=".54"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Link" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="#47627F"/>
+      <Setter Property="Padding" Value="4,5"/>
+      <Setter Property="FontSize" Value="13"/>
+    </Style>
+    <DataTemplate x:Key="Card">
+      <Border CornerRadius="17" BorderBrush="#DFE6EE" BorderThickness="1" Background="White" Padding="22,20,22,13">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+            <RowDefinition Height="42"/><RowDefinition Height="42"/>
+          </Grid.RowDefinitions>
+          <DockPanel>
+            <Border Name="Badge" Width="46" Height="46" CornerRadius="13" Margin="0,0,12,0">
+              <TextBlock Name="Number" FontWeight="Bold" FontSize="19" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <Button DockPanel.Dock="Right" Name="Rename" Content="改名" Style="{StaticResource Link}"/>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Name="Nickname" FontWeight="Bold" FontSize="18" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Name="State" Foreground="#607287" FontSize="12" Margin="0,3,0,0" Text="正在检查窗口"/>
+            </StackPanel>
+          </DockPanel>
+          <DockPanel Grid.Row="1" Margin="0,21,0,0">
+            <TextBlock Text="编程助手剩余额度" FontWeight="SemiBold" FontSize="13"/>
+            <TextBlock Name="Updated" TextAlignment="Right" FontSize="12" Foreground="#65768C"/>
+          </DockPanel>
+          <StackPanel Grid.Row="2" Name="Meter" VerticalAlignment="Center"/>
+          <DockPanel Grid.Row="3">
+            <Button Name="Web" Content="网页版" Width="88" DockPanel.Dock="Right" Margin="10,0,0,0" ToolTip="使用独立的微软浏览器窗口，首次需登录"/>
+            <Button Name="Launch" Foreground="White" Content="打开桌面版"/>
+          </DockPanel>
+          <DockPanel Grid.Row="4" Margin="-4,7,-4,0">
+            <Button Name="Link" Content="创建桌面快捷方式" Style="{StaticResource Link}"/>
+            <Button HorizontalAlignment="Right" Name="Refresh" Content="刷新额度" Style="{StaticResource Link}"/>
+          </DockPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </Window.Resources>
+  <Grid Name="Page" Margin="28,20,28,18">
+    <Grid.RowDefinitions><RowDefinition Height="68"/><RowDefinition Height="*"/><RowDefinition Height="44"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,15">
+      <Border Background="#15273B" CornerRadius="12" Width="46" Height="46" Margin="0,0,14,0">
+        <Canvas Width="28" Height="27">
+          <Rectangle Width="19" Height="19" RadiusX="4" RadiusY="4" Fill="#63D5C7" Canvas.Top="1"/>
+          <Rectangle Width="19" Height="19" RadiusX="4" RadiusY="4" Fill="#F5FAFF" Stroke="#15273B" StrokeThickness="2" Canvas.Top="8" Canvas.Left="9"/>
+        </Canvas>
+      </Border>
+      <Button Name="RefreshAll" Content="刷新全部额度" DockPanel.Dock="Right" Background="White" VerticalAlignment="Center"/>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock Text="双窗" FontSize="23" FontWeight="Bold"/>
+        <TextBlock Text="两个账号独立登录，切换窗口时保留当前任务" FontSize="13" Foreground="#586B82" Margin="0,2,0,0"/>
+      </StackPanel>
+    </DockPanel>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <ContentPresenter Name="First" Content="1" ContentTemplate="{StaticResource Card}"/>
+      <ContentPresenter Name="Second" Content="2" Grid.Column="2" ContentTemplate="{StaticResource Card}"/>
+    </Grid>
+    <DockPanel Grid.Row="2" Margin="0,12,0,0">
+      <Button Name="Help" Content="使用说明" DockPanel.Dock="Right" Style="{StaticResource Link}"/>
+      <TextBlock Name="Tip" Foreground="#536B81" FontSize="13" VerticalAlignment="Center" TextWrapping="Wrap"
+                 Text="首次使用时，打开备用账号的桌面版并登录。网页版需单独登录。"/>
+    </DockPanel>
+  </Grid>
+</Window>

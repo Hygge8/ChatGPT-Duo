@@ -1,0 +1,176 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Management;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Duo
+{
+    internal sealed class Profile
+    {
+        public static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChatGPT-Duo");
+        public readonly bool Primary;
+        public readonly string Id, Home, Data, Web, Label;
+        public string Name;
+
+        public Profile(bool primary)
+        {
+            Primary = primary;
+            Id = primary ? "main" : "second";
+            string folder = Path.Combine(Root, Id);
+            string home = Environment.GetEnvironmentVariable("CODEX_HOME", EnvironmentVariableTarget.User)
+                ?? Environment.GetEnvironmentVariable("CODEX_HOME", EnvironmentVariableTarget.Machine);
+            string original = String.IsNullOrWhiteSpace(home) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex") : Path.GetFullPath(home);
+            string backup = Path.Combine(Root, "second", "codex");
+            if (String.Equals(original.TrimEnd('\\'), backup, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("系统指定的主目录与备用目录相同。请先检查编程助手目录设置。");
+            Home = primary ? original : backup;
+            Data = primary ? null : Path.Combine(folder, "desktop");
+            Web = Path.Combine(folder, "web");
+            Label = Path.Combine(folder, "label.bin");
+            Name = primary ? "主账号" : "备用账号";
+        }
+
+        public void LoadLabel()
+        {
+            if (File.Exists(Label))
+                Name = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(Label), null, DataProtectionScope.CurrentUser));
+        }
+
+        public void Rename(string value)
+        {
+            value = value.Trim();
+            if (value.Length < 1 || value.Length > 12 || Regex.IsMatch(value, @"[\p{C}]"))
+                throw new ArgumentException("请填写 1 到 12 个常用字符。");
+            Directory.CreateDirectory(Path.GetDirectoryName(Label));
+            File.WriteAllBytes(Label, ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
+            Name = value;
+        }
+
+        public void Configure(ProcessStartInfo start)
+        {
+            start.UseShellExecute = false;
+            start.WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            start.EnvironmentVariables["CODEX_HOME"] = Home;
+            start.EnvironmentVariables.Remove("CODEX_ELECTRON_USER_DATA_PATH");
+            foreach (string key in new[] { "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_THREAD_ID" })
+                start.EnvironmentVariables.Remove(key);
+            if (!Primary) start.EnvironmentVariables["CODEX_ELECTRON_USER_DATA_PATH"] = Data;
+        }
+
+        public bool Matches(string command)
+        {
+            if (String.IsNullOrWhiteSpace(command) || Regex.IsMatch(command, @"(?i)(^|\s)--type=")) return false;
+            if (Primary) return command.IndexOf("--user-data-dir", StringComparison.OrdinalIgnoreCase) < 0;
+            var match = Regex.Match(command, @"(?i)(?:^|\s)""?--user-data-dir(?:=|\s+)""?([^""]+?)(?:""|$|\s+--)");
+            return match.Success && String.Equals(match.Groups[1].Value.TrimEnd('\\',' '), Data, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr handle);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr handle);
+        [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr handle, int mode);
+
+        public static Dictionary<string, IntPtr> Windows(Profile[] accounts)
+        {
+            var found = new Dictionary<string, IntPtr>();
+            using (var search = new ManagementObjectSearcher("SELECT ProcessId,CommandLine FROM Win32_Process WHERE Name='ChatGPT.exe'"))
+            using (var items = search.Get())
+            foreach (ManagementObject item in items)
+            using (item)
+            {
+                foreach (var profile in accounts)
+                {
+                    if (!profile.Matches(item["CommandLine"] as string)) continue;
+                    try
+                    {
+                        using (var proc = Process.GetProcessById(Convert.ToInt32(item["ProcessId"])))
+                        {
+                            IntPtr window = proc.MainWindowHandle;
+                            if (window != IntPtr.Zero) found[profile.Id] = window;
+                        }
+                    }
+                    catch (ArgumentException) { }
+                    catch (InvalidOperationException) { }
+                }
+            }
+            return found;
+        }
+
+        public static string AppFolder()
+        {
+            // 向系统查询当前用户安装的官方应用。
+            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
+                "-NoProfile -NonInteractive -Command \"[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-AppxPackage -Name OpenAI.Codex).InstallLocation\"");
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            info.RedirectStandardOutput = true;
+            info.StandardOutputEncoding = Encoding.UTF8;
+            using (var proc = Process.Start(info))
+            {
+                var line = proc.StandardOutput.ReadToEndAsync();
+                if (!proc.WaitForExit(10000)) { proc.Kill(); throw new TimeoutException(); }
+                string install = line.Result.Trim();
+                if (Path.IsPathRooted(install) && File.Exists(Path.Combine(install, "app", "ChatGPT.exe")))
+                    return Path.Combine(install, "app");
+            }
+            throw new FileNotFoundException("未发现整合版桌面客户端，请先从微软商店安装并启动一次。");
+        }
+
+        public void OpenDesktop()
+        {
+            IntPtr handle;
+            try
+            {
+                if (Windows(new[]{this}).TryGetValue(Id, out handle))
+                {
+                    if (IsIconic(handle)) ShowWindowAsync(handle, 9);
+                    if (SetForegroundWindow(handle)) return;
+                }
+            }
+            catch (ManagementException) { }
+            var info = new ProcessStartInfo(Path.Combine(AppFolder(), "ChatGPT.exe"));
+            Configure(info);
+            if (!Primary)
+            {
+                Directory.CreateDirectory(Home);
+                Directory.CreateDirectory(Data);
+                info.Arguments = "--user-data-dir=\"" + Data + "\"";
+            }
+            Process.Start(info).Dispose();
+        }
+
+        public void OpenWeb()
+        {
+            foreach (string folder in new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                                             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)})
+            {
+                string edge = Path.Combine(folder, @"Microsoft\Edge\Application\msedge.exe");
+                if (!File.Exists(edge)) continue;
+                Directory.CreateDirectory(Web);
+                var info = new ProcessStartInfo(edge, "--user-data-dir=\"" + Web + "\" --no-first-run --app=https://chatgpt.com/");
+                info.UseShellExecute = false;
+                Process.Start(info).Dispose();
+                return;
+            }
+            throw new FileNotFoundException("未找到微软浏览器，请安装后再打开网页版。");
+        }
+
+        public void Shortcut(string desktop)
+        {
+            string target = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            string file = Path.Combine(desktop, Primary ? "双窗 · 主账号.lnk" : "双窗 · 备用账号.lnk");
+            if (File.Exists(file)) throw new IOException("桌面已存在同名快捷方式。如需重建，请先移走旧快捷方式。");
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            dynamic link = shell.CreateShortcut(file);
+            link.TargetPath = target;
+            link.WorkingDirectory = Path.GetDirectoryName(target);
+            link.Arguments = "--open " + Id;
+            link.Description = "打开或切换桌面窗口";
+            link.Save();
+        }
+    }
+}
