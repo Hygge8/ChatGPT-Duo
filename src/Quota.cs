@@ -9,6 +9,10 @@ using Map = System.Collections.Generic.Dictionary<string, object>;
 
 namespace Duo
 {
+    internal sealed class LoginRequired : IOException
+    {
+        public LoginRequired() : base("请先打开桌面版登录，再刷新额度。") { }
+    }
     internal sealed class Interval
     {
         public string Title, Reset;
@@ -64,20 +68,20 @@ namespace Duo
         static async Task<List<Interval>> Query(Process proc)
         {
             var writer = proc.StandardInput;
-            writer.WriteLine(@"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""duo"",""title"":""Duo"",""version"":""1.0.0""}}}");
+            writer.WriteLine(@"{""id"":1,""method"":""initialize"",""params"":{""clientInfo"":{""name"":""duo"",""title"":""Duo"",""version"":""1.1.0""}}}");
             await Reply(proc.StandardOutput, 1).ConfigureAwait(false);
             writer.WriteLine(@"{""method"":""initialized""}");
             writer.WriteLine(@"{""method"":""account/read"",""id"":3,""params"":{""refreshToken"":false}}");
             var status = await Reply(proc.StandardOutput, 3).ConfigureAwait(false);
             if (Get(status, "account") == null)
-                throw new IOException("请先在此账号的桌面窗口登录，然后刷新额度。");
+                throw new LoginRequired();
             writer.WriteLine(@"{""method"":""account/rateLimits/read"",""id"":2}");
             return Parse(await Reply(proc.StandardOutput, 2).ConfigureAwait(false));
         }
 
         public static async Task<List<Interval>> Read(Profile profile, string app)
         {
-            if (!Directory.Exists(profile.Home)) throw new IOException("请先打开桌面版，登录后再刷新。");
+            if (!Directory.Exists(profile.Home)) throw new LoginRequired();
             var info = new ProcessStartInfo(Path.Combine(app, "resources", "codex.exe"), "app-server");
             profile.Configure(info);
             info.CreateNoWindow = true;

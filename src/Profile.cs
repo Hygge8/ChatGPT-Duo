@@ -14,25 +14,66 @@ namespace Duo
     {
         public static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChatGPT-Duo");
         public readonly bool Primary;
-        public readonly string Id, Home, Data, Web, Label;
+        public readonly string Id, Home, Data, Web, Label, HiddenFile;
         public string Name;
+        public bool Hidden { get { return !Primary && File.Exists(HiddenFile); } }
 
-        public Profile(bool primary)
+        public Profile(bool primary) : this(primary ? "main" : "second", Root) { }
+
+        public static bool Additional(string id)
         {
-            Primary = primary;
-            Id = primary ? "main" : "second";
-            string folder = Path.Combine(Root, Id);
+            return id != null && Regex.IsMatch(id, @"\Ap[a-f0-9]{32}\z");
+        }
+
+        public Profile(string id, string root)
+        {
+            if (id != "main" && id != "second" && !Additional(id))
+                throw new ArgumentException("未知的账号标识。");
+            Primary = id == "main";
+            Id = id;
+            string folder = Path.Combine(root, Id);
             string home = Environment.GetEnvironmentVariable("CODEX_HOME", EnvironmentVariableTarget.User)
                 ?? Environment.GetEnvironmentVariable("CODEX_HOME", EnvironmentVariableTarget.Machine);
             string original = String.IsNullOrWhiteSpace(home) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex") : Path.GetFullPath(home);
-            string backup = Path.Combine(Root, "second", "codex");
-            if (String.Equals(original.TrimEnd('\\'), backup, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("系统指定的主目录与备用目录相同。请先检查编程助手目录设置。");
-            Home = primary ? original : backup;
-            Data = primary ? null : Path.Combine(folder, "desktop");
+            if (original.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase))
+                throw new IOException("编程助手主目录与独立账号目录冲突，请检查系统设置。");
+            Home = Primary ? original : Path.Combine(folder, "codex");
+            Data = Primary ? null : Path.Combine(folder, "desktop");
             Web = Path.Combine(folder, "web");
             Label = Path.Combine(folder, "label.bin");
-            Name = primary ? "主账号" : "备用账号";
+            HiddenFile = Path.Combine(folder, "hidden");
+            Name = Primary ? "主账号" : id == "second" ? "备用账号" : "账号 " + id.Substring(1,6);
+        }
+
+        public static List<Profile> Discover(string root)
+        {
+            var list = new List<Profile> { new Profile("main",root), new Profile("second",root) };
+            if (!Directory.Exists(root)) return list;
+            var dirs = new DirectoryInfo(root).GetDirectories("p*");
+            Array.Sort(dirs, (a,b) => a.CreationTimeUtc.CompareTo(b.CreationTimeUtc));
+            foreach (var dir in dirs)
+            {
+                if (!Additional(dir.Name) || (dir.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                var item = new Profile(dir.Name,root);
+                if (File.Exists(item.Label) || Directory.Exists(item.Home) || Directory.Exists(item.Web))
+                    list.Add(item);
+            }
+            return list;
+        }
+
+        public static Profile Create(string name, string root)
+        {
+            var item = new Profile("p" + Guid.NewGuid().ToString("N"),root);
+            item.Rename(name);
+            return item;
+        }
+
+        public void Hide(bool value)
+        {
+            if (Primary) throw new InvalidOperationException();
+            Directory.CreateDirectory(Path.GetDirectoryName(Label));
+            if (value) File.WriteAllText(HiddenFile, "");
+            else File.Delete(HiddenFile);
         }
 
         public void LoadLabel()
@@ -44,8 +85,8 @@ namespace Duo
         public void Rename(string value)
         {
             value = value.Trim();
-            if (value.Length < 1 || value.Length > 12 || Regex.IsMatch(value, @"[\p{C}]"))
-                throw new ArgumentException("请填写 1 到 12 个常用字符。");
+            if (value.Length < 1 || value.Length > 24 || Regex.IsMatch(value, @"[\p{C}]"))
+                throw new ArgumentException("请填写 1 到 24 个常用字符。");
             Directory.CreateDirectory(Path.GetDirectoryName(Label));
             File.WriteAllBytes(Label, ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
             Name = value;
@@ -162,7 +203,9 @@ namespace Duo
         public void Shortcut(string desktop)
         {
             string target = System.Reflection.Assembly.GetExecutingAssembly().Location;
-            string file = Path.Combine(desktop, Primary ? "双窗 · 主账号.lnk" : "双窗 · 备用账号.lnk");
+            string title = Primary ? "主账号" : Id == "second" ? "备用账号" :
+                String.Join("_",Name.Split(Path.GetInvalidFileNameChars())) + " · " + Id.Substring(1,6);
+            string file = Path.Combine(desktop, "双窗 · " + title + ".lnk");
             if (File.Exists(file)) throw new IOException("桌面已存在同名快捷方式。如需重建，请先移走旧快捷方式。");
             dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
             dynamic link = shell.CreateShortcut(file);
